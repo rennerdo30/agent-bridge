@@ -51,6 +51,37 @@ describe("Antigravity edit-mode read policy", () => {
     } finally { await env.cleanup(); }
   });
 
+  it("uses the Antigravity 1.5 read_file path for read access and defers edit-mode reads", async () => {
+    const env = makeEnv();
+    try {
+      const path = join(env.home, "README.md");
+      const input = { toolCall: { name: "read_file", args: { Path: path, TargetFile: "unused" } }, workspacePaths: [env.home] };
+      expect(await antigravityPermission(input, "read", true)).toEqual({ decision: "allow", permissionOverrides: [`read_file(${path})`] });
+      expect(await antigravityPermission(input, "edit", true)).toEqual({ decision: "allow" });
+      expect(askRelay).not.toHaveBeenCalled();
+    } finally { await env.cleanup(); }
+  });
+
+  it.each(["write_file", "edit_file"])("applies workspace and access rules to Antigravity 1.5 %s", async (name) => {
+    const env = makeEnv();
+    try {
+      const inside = join(env.home, "README.md");
+      const outside = join(env.home, "..", "other-workspace", "README.md");
+      const input = (args: Record<string, string>) => ({ toolCall: { name, args }, workspacePaths: [env.home] });
+      expect(await antigravityPermission(input({ Path: inside }), "edit", true)).toEqual({ decision: "allow" });
+      expect(await antigravityPermission(input({ Path: inside }), "read", true)).toEqual({ decision: "deny", reason: "agent-bridge read access forbids this tool" });
+      expect(askRelay).not.toHaveBeenCalled();
+
+      vi.mocked(askRelay).mockResolvedValueOnce({ allow: true });
+      expect(await antigravityPermission(input({ Path: outside, TargetFile: inside }), "edit", true))
+        .toEqual({ decision: "auto_approve", permissionOverrides: [`write_file(${outside})`] });
+      vi.mocked(askRelay).mockResolvedValueOnce({ allow: false, message: "protected" });
+      expect(await antigravityPermission(input({ Path: join(env.home, ".git", "config") }), "edit", true))
+        .toEqual({ decision: "deny", reason: "protected" });
+      expect(askRelay).toHaveBeenCalledTimes(2);
+    } finally { await env.cleanup(); }
+  });
+
   it.each(["write_to_file", "run_command", "call_mcp_tool", "new_unknown_tool"])("still relays %s in edit mode and denies it in read mode", async (name) => {
     const env = makeEnv();
     try {
