@@ -45,5 +45,18 @@ denies mutations when no supervisor or user can answer its approval requests.
 Cancellation and timeout stop the CLI process tree and settle pending bridge
 approvals without allowing the requested action.
 
+## Git in sandboxed worktrees
+
+On WSL2, a job using `worktree: true` and `terminal_sandbox: true` can reach
+its working files even when the terminal cannot reach the repository's shared
+Git directory. The worktree's `.git` file points to metadata outside the
+worktree, so Git can report that the directory is not a repository.
+
+Keep the terminal sandbox enabled. Have the supervisor run Git status, diff,
+and commit operations in the linked worktree. The Antigravity job can still
+edit its files and run tests that do not invoke Git. Additional workspace
+folders are mounted read-write and should exclude the repository's shared Git
+directory. [Antigravity terminal sandbox documentation](https://antigravity.google/docs/cli-sandbox)
+
 **Gemini CLI (`gemini`) is separate and is not implemented in this release:** it
 was not installed on the verified PC. See [official evidence and CLI differences](../../google-cli-research/).
