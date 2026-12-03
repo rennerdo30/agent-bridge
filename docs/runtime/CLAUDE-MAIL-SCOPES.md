@@ -134,6 +134,12 @@ and before its SubagentStart route is live an unscoped call would count as the
 parent. A parent call retries the fetch once before going on unscoped, because
 an unscoped parent call is refused while a child is live.
 
+With a current host mod, the endpoint can confirm that no native child route
+is live and let a parent call keep its reviewed inputs. Claude Code Auto mode
+can then use its review of those inputs. The MCP server still checks for live
+routes at dispatch. Calls with a native child route still use a capability and
+can still trigger Auto mode's changed-input review.
+
 A parent grant that only expired (for example while a permission prompt was
 open) is treated like an unscoped call: it runs only while no child is live.
 Forged, replayed, wrong-tool, wrong-session and child grants are never

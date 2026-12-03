@@ -10,7 +10,7 @@ import { AGENT_KINDS, BROADCAST, isQuietMessage, type BridgeMessage } from "../c
 import { tokensEqual } from "../core/token.js";
 import { escapeAttr, formatMessage, formatMessages } from "./format.js";
 import { selectForDelivery, unshownMessageNotes } from "./output-bounds.js";
-import type { ClaudeMailScopes } from "./claude-mail-scope.js";
+import { isClaudeScopedTool, type ClaudeMailScopes } from "./claude-mail-scope.js";
 import type { T3SendOutcome } from "../core/t3-chat.js";
 
 /**
@@ -230,7 +230,7 @@ export class RewakeEndpoint {
   private readonly wakeable = (m: BridgeMessage): boolean => this.deliverable(m) && !this.handedNotes.has(m.id);
 
   async start(): Promise<void> {
-    this.server = createServer((req, res) => {
+    this.server = createServer(async (req, res) => {
       const url = new URL(req.url ?? "/", `http://${HOST}`);
       if (url.pathname === "/mail-scope" && tokensEqual(String(req.headers.authorization ?? "").replace(/^Bearer /, ""), this.secret)) {
         const session = url.searchParams.get("session_id");
@@ -239,7 +239,19 @@ export class RewakeEndpoint {
         }
         res.setHeader("cache-control", "no-store");
         try {
-          const token = this.mailScopes.issue(url.searchParams.get("tool") ?? "", session, url.searchParams.get("agent_id") ?? undefined);
+          const tool = url.searchParams.get("tool") ?? "";
+          const agentId = url.searchParams.get("agent_id") ?? undefined;
+          let token: string | null;
+          if (isClaudeScopedTool(tool) && agentId === undefined && url.searchParams.get("allow_unscoped") === "1") {
+            const children = await this.node.nativeChildren().catch(() => undefined);
+            if (this.retired || session !== this.registered || session !== this.node.currentSessionId) {
+              res.writeHead(409).end(); return;
+            }
+            // MCP checks live routes again when it receives an unscoped call.
+            token = children?.length === 0 ? null : this.mailScopes.issue(tool, session);
+          } else {
+            token = this.mailScopes.issue(tool, session, agentId);
+          }
           res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ token }));
         } catch { res.writeHead(403).end(); }
         return;
