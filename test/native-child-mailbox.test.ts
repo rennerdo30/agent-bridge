@@ -122,7 +122,7 @@ it("a replaced server takes the session back before applying mail scope rules", 
 
 /** Real authenticated endpoint + actual host-mod middleware + registered MCP handler.
  * Claude Code's tool.call event is flat: { tool, tool_use_id, agentId, ...args }. */
-async function hostMod(opts: { endpointFails?: boolean } = {}) {
+async function hostMod(opts: { endpointFails?: boolean; beforeDispatch?: () => Promise<unknown> } = {}) {
   mcpServer = new McpServer({ name: "claude-mail-fixture", version: "1" });
   registerTools(mcpServer, ctx, []);
   mcpClient = new Client({ name: "host-mod-fixture", version: "1" });
@@ -150,6 +150,7 @@ async function hostMod(opts: { endpointFails?: boolean } = {}) {
       expect(e.agentId).toBe(nativeId);
       const { tool: _tool, tool_use_id: _id, agentId: _agent, ...input } = e;
       forwarded.push(input);
+      await opts.beforeDispatch?.();
       return mcpClient!.callTool({ name: tool, arguments: input });
     });
   };
@@ -181,10 +182,21 @@ it("parent inbox, wait and history work through current-host authentication with
   expect(search).toHaveBeenCalledWith({ query: "parent" });
 });
 
-it("parent mail works on a current host with no live child", async () => {
+it("parent mail keeps the reviewed input when there is no live native child", async () => {
   const host = await hostMod();
   const { message } = await parentMail();
-  expect(JSON.stringify(await host("inbox"))).toContain(message.body);
+  const args = { mark_read: false };
+  expect(JSON.stringify(await host("inbox", args))).toContain(message.body);
+  expect(host.forwarded).toEqual([args]);
+});
+
+it("rechecks parent scope if a native child starts before unchanged input reaches MCP", async () => {
+  const host = await hostMod({ beforeDispatch: childStart });
+  const { message } = await parentMail();
+  const result = await host("inbox");
+  expect(host.forwarded).toEqual([{}]);
+  expect(JSON.stringify(result)).toContain("Ambiguous caller");
+  expect(JSON.stringify(result)).not.toContain(message.body);
 });
 
 it("non-mail decide/send/peers use the same real host endpoint and MCP capability schema", async () => {

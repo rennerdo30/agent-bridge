@@ -16,16 +16,18 @@ const TOOLS = [
 ]
 const TIMEOUT_MS = 1_500
 
-/** Only the host mod can reach this authenticated endpoint. Never show or retain grants. */
-async function scope($: Engine, tool: string, agentId?: string): Promise<string | null> {
+/** A string is a grant, undefined means the parent can continue unchanged, and null is a failure. */
+async function scope($: Engine, tool: string, agentId?: string): Promise<string | undefined | null> {
   const home = (await $.env.get('AGENT_BRIDGE_HOME')) || `${(await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''}/.agent-bridge`
   const session = await $.session.id()
   const reg = JSON.parse(await $.fs.read(`${home}/sessions/${session.replace(/[^\w-]/g, '_')}.json`)) as { port: number; secret: string }
   if (typeof reg.port !== 'number' || typeof reg.secret !== 'string') return null
-  const path = `/mail-scope?session_id=${encodeURIComponent(session)}&tool=${encodeURIComponent(tool)}${agentId !== undefined ? `&agent_id=${encodeURIComponent(agentId)}` : ''}`
+  const caller = agentId === undefined ? '&allow_unscoped=1' : `&agent_id=${encodeURIComponent(agentId)}`
+  const path = `/mail-scope?session_id=${encodeURIComponent(session)}&tool=${encodeURIComponent(tool)}${caller}`
   const response = await $.http.fetch(`http://127.0.0.1:${reg.port}${path}`, { method: 'POST', headers: { authorization: `Bearer ${reg.secret}` } })
   if (!response.ok) return null
   const { token } = JSON.parse(response.text) as { token?: unknown }
+  if (token === null && agentId === undefined) return undefined
   return typeof token === 'string' ? token : null
 }
 
@@ -49,9 +51,10 @@ export const register: Register = on => {
     if (tool === 'hook_event') return { deny: 'hook_event is reserved for native lifecycle hooks.' }
     const fetchScope = () => Promise.race([scope($, tool, e.agentId).catch(() => null), $.clock.sleep(TIMEOUT_MS).then(() => null)])
     // A parent without a token is refused while a child is live: retry once (slow event loop).
-    const token = await fetchScope() ?? (e.agentId === undefined ? await fetchScope() : null)
+    const first = await fetchScope()
+    const token = first === null && e.agentId === undefined ? await fetchScope() : first
     // A child call never legitimately needs unscoped tools: it could act as the parent.
     if (token === null && e.agentId !== undefined) return { deny: 'Bridge tool scope for this native child could not be obtained; no action taken.' }
-    return next(withScope(e as unknown as Record<string, unknown>, token) as unknown as typeof e)
+    return next(withScope(e as unknown as Record<string, unknown>, token ?? null) as unknown as typeof e)
   })
 }
