@@ -23,7 +23,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # Official actions/setup-node v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # Official actions/setup-node v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -43,7 +43,7 @@ jobs:
           git rev-parse HEAD > ab320-artifact/SOURCE_HEAD
           cd ab320-artifact
           find plugins -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # Official actions/upload-artifact v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # Official actions/upload-artifact v7.0.2
         with:
           name: ab320-plugins-${{ github.event.pull_request.head.sha }}
           path: ab320-artifact/
